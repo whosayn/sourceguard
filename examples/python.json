@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "no-debugger",
+      "pattern": "^\\s*(?:breakpoint\\s*\\(|(?:pdb|ipdb)\\.set_trace\\s*\\()",
+      "message": "Remove the interactive debugger before committing.",
+      "files": ["*.py"]
+    },
+    {
+      "id": "use-pathlib",
+      "pattern": "\\bos\\.path\\.join\\s*\\(",
+      "message": "Use pathlib.Path to compose paths.",
+      "files": ["sourceguard/*.py"],
+      "severity": "warning"
+    }
+  ],
+  "examples": [
+    {"path": "app.py", "line": "    breakpoint()", "expect": ["no-debugger"]},
+    {"path": "app.py", "line": "# breakpoint()", "expect": []},
+    {"path": "sourceguard/main.py", "line": "os.path.join(root, name)", "expect": ["use-pathlib"]},
+    {"path": "tests/test_main.py", "line": "os.path.join(root, name)", "expect": []}
+  ]
+}

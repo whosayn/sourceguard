@@ -136,7 +136,10 @@ class PolicyCliTest(unittest.TestCase):
                 )
             )
             stack.enter_context(
-                patch("sourceguard.main.get_diff_output", return_value=diff)
+                patch(
+                    "sourceguard.main.iter_diff_lines",
+                    return_value=iter(diff.split("\n")),
+                )
             )
             stack.enter_context(contextlib.redirect_stdout(stdout))
             stack.enter_context(contextlib.redirect_stderr(stderr))
@@ -173,7 +176,7 @@ class PolicyCliTest(unittest.TestCase):
             load_config(self.config)
 
     def test_validate_without_git_diff(self):
-        with patch("sourceguard.main.get_diff_output", side_effect=AssertionError):
+        with patch("sourceguard.main.iter_diff_lines", side_effect=AssertionError):
             with patch(
                 "sourceguard.main.get_project_root_dir", return_value=str(self.root)
             ):
@@ -193,3 +196,48 @@ class PolicyCliTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(main(["--list-presets"]), 0)
                 self.assertIn("javascript", output.getvalue())
+
+    def test_policy_examples_cover_matches_and_exclusions(self):
+        data = policy(exclude=["tests/*"], files=["*.py", "src/*"])
+        data["examples"] = [
+            {"path": "src/app.py", "line": "old.client()", "expect": ["use-client"]},
+            {"path": "tests/app.py", "line": "old.client()", "expect": []},
+            {"path": "src/app.py", "line": "new.client()", "expect": []},
+        ]
+        self.config.write_text(json.dumps(data))
+        self.assertEqual(self.cli("--check-config")[0], 0)
+        data["rules"][0]["exclude"] = []
+        self.config.write_text(json.dumps(data))
+        for args in [("--check-config",), ("--fail-on", "never")]:
+            code, out, err = self.cli(*args)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("Example 2 (tests/app.py)", err)
+            self.assertIn("expected [], got ['use-client']", err)
+
+    def test_malformed_examples_are_rejected(self):
+        example = dict(path="app.py", line="ok", expect=[])
+        for examples in [
+            None,
+            {},
+            [0],
+            [{}],
+            [dict(example, path="")],
+            [dict(example, line="one\ntwo")],
+            [dict(example, expect="bad")],
+            [dict(example, expect=["unknown"])],
+            [dict(example, typo=True)],
+        ]:
+            with self.subTest(examples=examples):
+                self.config.write_text(json.dumps(dict(policy(), examples=examples)))
+                self.assertEqual(self.cli("--check-config")[0], 2)
+
+    def test_incompatible_modes_are_rejected(self):
+        for args in [
+            ("--base", "main", "--all"),
+            ("--unstaged", "--all"),
+            ("--init", "--config-from", "main"),
+            ("--init", "--check-config"),
+        ]:
+            with self.subTest(args=args), self.assertRaises(SystemExit) as exc:
+                self.cli(*args)
+            self.assertEqual(exc.exception.code, 2)
