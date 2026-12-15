@@ -20,7 +20,7 @@ Runs locally with Git and Python 3.9+. No third-party runtime dependencies.
 ## Try it in a Git repository
 
 ```sh
-python -m pip install sourceguard
+python -m pip install --upgrade sourceguard
 sourceguard --init --preset python
 sourceguard --check-config
 sourceguard
@@ -31,9 +31,8 @@ The Python starter flags `breakpoint()` and `pdb.set_trace()`. Use
 Stage a change with `git add` and rerun `sourceguard`. Commit the generated
 `sourceguard.json` to share the rules. Initialization leaves existing policies alone.
 
-> **Development version** — To try `--unstaged`, `--all`, `--config-from` and
-> policy examples before the next release, run `python -m pip install .` from
-> this checkout. The PyPI 1.0.3 release supports staged and branch checks.
+Upgrading from 1.0.x? Update both the CLI and the pre-commit hook to 1.1.0
+before adding `examples` to a shared policy. Older versions reject that field.
 
 ## Choose what to check
 
@@ -107,18 +106,17 @@ Add this to `.pre-commit-config.yaml` and run `pre-commit install`.
 ```yaml
 repos:
   - repo: https://github.com/whosayn/sourceguard
-    rev: v1.0.3
+    rev: v1.1.0
     hooks:
       - id: sourceguard
 ```
 
-This pinned release supports version 1 rules without the optional `examples`.
 The hook checks staged additions once, even with `pre-commit run --all-files`.
 
 ## CI and GitHub annotations
 
 To review a branch with the policy from the target branch, fetch enough history
-to include their merge base and run the following with the development version.
+to include their merge base and run this command.
 
 ```sh
 sourceguard --base origin/main --config-from origin/main --format github
