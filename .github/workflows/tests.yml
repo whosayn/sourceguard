@@ -11,7 +11,8 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Ubuntu 24.04 has setup-python builds for both Python versions.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         python: ['3.9', '3.14']
     runs-on: ${{ matrix.os }}
     steps:
