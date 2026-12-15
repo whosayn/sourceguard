@@ -2,7 +2,6 @@
 
 [![Tests](https://github.com/whosayn/sourceguard/actions/workflows/tests.yml/badge.svg?branch=main&event=push)](https://github.com/whosayn/sourceguard/actions/workflows/tests.yml)
 [![Release](https://github.com/whosayn/sourceguard/actions/workflows/release.yml/badge.svg)](https://github.com/whosayn/sourceguard/actions/workflows/release.yml)
-[![PyPI version](https://img.shields.io/pypi/v/sourceguard.svg)](https://pypi.org/project/sourceguard/)
 
 **Turn repeated code review comments into team rules.**
 

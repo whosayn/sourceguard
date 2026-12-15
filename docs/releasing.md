@@ -4,20 +4,22 @@ GitHub releases are the source of release events. Publishing a release triggers
 `.github/workflows/release.yml`, which runs the six-platform/version test jobs,
 verifies the tag matches `setup.cfg` and the commit belongs to `main`, builds a
 wheel and source distribution, checks their metadata, tests the installed wheel,
-and uploads the distributions to PyPI. The same files are then attached to the
-GitHub release. Draft releases don't publish to PyPI.
+and attaches both distributions to the GitHub release. A separate job publishes
+the same files to PyPI using Trusted Publishing. Draft releases don't publish to PyPI.
 
 ## One-time setup
 
-You need maintainer access to the `sourceguard` project on PyPI and admin access
-to `whosayn/sourceguard` on GitHub.
+You need a PyPI account and admin access to `whosayn/sourceguard` on GitHub.
+An existing PyPI project also requires maintainer access.
 
 1. In GitHub, open **Settings → Environments**, create an environment named
    **pypi**, and allow deployment tags matching **v***. Release workflows run
    against a tag, so allowing only the `main` branch would block publishing.
    You can optionally require your approval before the publishing job runs.
-2. In [PyPI's Sourceguard publishing settings](https://pypi.org/manage/project/sourceguard/settings/publishing/),
-   add a GitHub Trusted Publisher with these exact values:
+2. For the first PyPI release, add a pending publisher in your [PyPI account
+   publishing settings](https://pypi.org/manage/account/publishing/). Enter
+   `sourceguard` as the project name. For an existing project, add a Trusted
+   Publisher from its project settings. Use these values:
 
    | Field | Value |
    | --- | --- |
@@ -92,15 +94,16 @@ the workflow, and prereleases are uploaded to the real PyPI index.
 
 ## If a release fails
 
-- A tag/version mismatch or a commit outside `main` stops publishing. Correct
-  the release process; don't move a tag that has already shipped to users.
+- If the tag and package version differ, merge a version bump and create a new
+  release with the matching unused tag. The release workflow also requires the
+  tagged commit to belong to `main`.
 - If authentication fails before any upload, check the four Trusted Publisher
   fields and the `pypi` environment's tag policy, then rerun failed jobs.
-- If only the GitHub asset upload fails, rerun failed jobs. That job reuses the
-  saved distributions without republishing to PyPI.
+- The PyPI and GitHub asset jobs run independently after the build. If either
+  fails, rerun failed jobs so the workflow can reuse the validated distributions.
 - PyPI versions and distribution files are immutable. The workflow deliberately
   does not skip duplicate uploads. If a publish partially succeeds, inspect
   PyPI before retrying; don't rebuild and overwrite that version. Use a new
   patch release if necessary. Artifacts are retained for 30 days.
-- The badges report actual hosted workflow runs and the published PyPI version.
-  They won't show the new workflow's status until it has been pushed and run.
+- Check GitHub Actions for the build and publishing results. Verify that any
+  GitHub release assets and PyPI downloads match the expected version.

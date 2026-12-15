@@ -70,7 +70,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
 
   release-assets:
-    needs: publish
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -80,7 +80,7 @@ jobs:
         with:
           name: python-distributions
           path: dist/
-      - name: Attach the published distributions to GitHub
+      - name: Attach the validated distributions to GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
