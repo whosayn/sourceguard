@@ -2,56 +2,59 @@
 
 [![Tests](https://github.com/whosayn/sourceguard/actions/workflows/tests.yml/badge.svg?branch=main&event=push)](https://github.com/whosayn/sourceguard/actions/workflows/tests.yml)
 [![Release](https://github.com/whosayn/sourceguard/actions/workflows/release.yml/badge.svg)](https://github.com/whosayn/sourceguard/actions/workflows/release.yml)
+[![PyPI](https://img.shields.io/pypi/v/sourceguard)](https://pypi.org/project/sourceguard/)
 
-**Turn repeated code review comments into team rules.**
+**Catch the next deprecated API call without flagging the previous 5,000.**
 
-“Use our approved client.” “Don't commit focused tests.” “Stop adding calls to
-that deprecated API.” Write the rule once; Sourceguard checks newly added Git
-lines locally and in CI. Adopt standards without fixing all your legacy code.
+Sourceguard checks the lines you add to Git against rules your team writes.
+Use it to keep focused tests, debugger calls, or retired APIs out of a change.
+Each finding tells the author what to do next.
 
-- **Small policies:** literal strings or regexes, file globs, useful messages.
-- **Gradual rollout:** observe warnings first, enforce rules when they're ready.
-- **Useful feedback:** stable rule IDs, JSON output, and GitHub annotations.
-- **Local execution:** Python 3.9+, Git, no runtime dependencies or hosted service.
-
-## Try it
-
-Install from a checkout of this repository:
-
-```sh
-python -m pip install .
-sourceguard --init --preset javascript
-sourceguard --check-config
-```
-
-Use `--preset python` for Python debugger checks. `--list-presets` shows the
-available starters. These are editable examples, not comprehensive lint rules.
-They start as warnings so trying Sourceguard doesn't block your team.
-
-Commit the generated `sourceguard.json`, stage a change, then run:
-
-```sh
-git add .
-sourceguard
-```
-
-For a newly added `test.only(...)`, you'll see:
-
-```text
+```console
+$ sourceguard
 tests/cart.test.ts:12: warning [js-no-focused-tests] Remove .only so the full test suite runs.
 ```
 
-Run from any directory in the repository. Only the staged version is checked;
-unstaged edits and existing lines are ignored. Checking never creates files.
+Runs locally with Git and Python 3.9+. No third-party runtime dependencies.
 
-## Your team's first rule
+## Try it in a Git repository
 
-Use `sourceguard --init` for a custom-rule starter, or edit `sourceguard.json`:
+```sh
+python -m pip install --upgrade sourceguard
+sourceguard --init --preset python
+sourceguard --check-config
+sourceguard
+```
+
+The Python starter flags `breakpoint()` and `pdb.set_trace()`. Use
+`--preset javascript` for JavaScript and TypeScript. Both start with warnings.
+Stage a change with `git add` and rerun `sourceguard`. Commit the generated
+`sourceguard.json` to share the rules. Initialization leaves existing policies alone.
+
+Upgrading from 1.0.x? Update both the CLI and the pre-commit hook to 1.1.0
+before adding `examples` to a shared policy. Older versions reject that field.
+
+## Choose what to check
+
+| Command | Lines checked |
+| --- | --- |
+| `sourceguard` | Staged additions, exactly as they appear in the index |
+| `sourceguard --unstaged` | Tracked working tree additions since staging |
+| `sourceguard --base origin/main` | Committed additions since the merge base with `origin/main` |
+| `sourceguard --all --fail-on never` | Every line in the index, including existing code, as a nonblocking audit |
+
+Choose one scope. None includes untracked files. Run from any directory in the
+repository. The policy comes from the working tree unless you use `--config-from`.
+
+## Write a rule and test it
+
+This policy flags a deprecated client in TypeScript while allowing a legacy test
+fixture. The optional `examples` check both behaviors whenever the policy loads.
 
 ```json
 {
   "version": 1,
-  "exclude": ["vendor/*", "node_modules/*", "dist/*"],
+  "exclude": ["vendor/*", "dist/*"],
   "rules": [
     {
       "id": "use-approved-client",
@@ -61,16 +64,22 @@ Use `sourceguard --init` for a custom-rule starter, or edit `sourceguard.json`:
       "exclude": ["tests/legacy/*"],
       "severity": "warning"
     }
+  ],
+  "examples": [
+    {"path": "src/cart.ts", "line": "legacyClient()", "expect": ["use-approved-client"]},
+    {"path": "tests/legacy/cart.ts", "line": "legacyClient()", "expect": []}
   ]
 }
 ```
 
+Run `sourceguard --check-config` to test the policy without a diff. Each
+`expect` lists every matching rule ID, in any order. An empty list means the
+line should pass. A mismatch reports the example, path, expected IDs and actual
+IDs, and exits with code 2. See [the Python policy used in this repository](https://github.com/whosayn/sourceguard/blob/main/examples/python.json).
+
 `literal` matches exactly, including punctuation. For flexible matching, replace
 it with `"pattern": "\\blegacyClient\\s*\\("`. Specify exactly one of these fields.
-Run `sourceguard --check-config` to catch typos and invalid regular expressions.
-
-The policy rejects unknown fields, duplicate IDs, and duplicate JSON keys, so
-misspelled exclusions or severity settings don't silently change enforcement.
+The policy rejects invalid regexes, unknown fields, duplicate IDs and duplicate JSON keys.
 
 ## Roll out without disrupting developers
 
@@ -92,36 +101,32 @@ configuration or Git failures return exit code 2.
 
 ## Pre-commit
 
-For a checkout with Sourceguard installed, add this to `.pre-commit-config.yaml`:
+Add this to `.pre-commit-config.yaml` and run `pre-commit install`.
 
 ```yaml
 repos:
-  - repo: local
+  - repo: https://github.com/whosayn/sourceguard
+    rev: v1.1.0
     hooks:
       - id: sourceguard
-        name: Sourceguard
-        entry: sourceguard
-        language: system
-        pass_filenames: false
-        always_run: true
-        require_serial: true
 ```
 
-Then run `pre-commit install`. This repository also exports a Python-language
-`sourceguard` hook for remote use: pin its `rev` to a commit containing these
-features. The hook scans the Git index once, without accepting filenames.
-`pre-commit run --all-files` still checks only staged additions.
+The hook checks staged additions once, even with `pre-commit run --all-files`.
 
 ## CI and GitHub annotations
 
+To review a branch with the policy from the target branch, fetch enough history
+to include their merge base and run this command.
+
 ```sh
-sourceguard --base origin/main --format github
-sourceguard --base origin/main --format json
+sourceguard --base origin/main --config-from origin/main --format github
 ```
 
-`--base REF` compares the merge base of `REF` and `HEAD` to `HEAD`, excluding
-staged and unstaged edits. Fetch the target branch and enough history to find a
-merge base first. An invalid ref or insufficient history returns an error.
+`--base` selects the code change. `--config-from` reads `sourceguard.json` directly
+from a Git commit. Together they let you review a proposed rule change under the
+existing rules. For a custom policy add `--config ci/rules.json`. Use a
+repository-relative JSON path with forward slashes. A missing ref or policy
+fails the check without falling back to the checkout or executing a Python policy.
 
 In a GitHub Actions job with Sourceguard installed, `--format github` emits
 file/line annotations for findings. It needs no API token or comment bot.
@@ -172,8 +177,8 @@ Legacy rules without IDs get a deterministic ID derived from their pattern.
 Their default severity remains `error`, and the Python `run()` API still returns
 its original four-element tuples.
 
-JSON policies are data; `.banned` is executable Python. Both are loaded from the
-working tree, including in CI. Only load Python configs you trust. Matching is
+JSON policies are data; `.banned` is executable Python. By default both are
+loaded from the working tree, including in CI. Only load Python configs you trust. Matching is
 line-based and syntax-unaware: comments and strings can match, multiline
 patterns are unsupported, and rules should be reviewed for false positives.
 Sourceguard is a lightweight team policy check, not a security scanner or a
@@ -185,8 +190,8 @@ replacement for language-aware linting.
 python -m unittest discover -s tests -v
 ```
 
-Tests cover actual temporary Git repositories, policy validation, gradual
-rollout, starter examples, and CI output.
+Tests use temporary Git repositories. CI also checks the full index with
+`sourceguard --config-from HEAD --config examples/python.json --all`.
 
 ## Releases
 

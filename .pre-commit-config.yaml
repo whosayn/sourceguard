@@ -9,7 +9,12 @@ repos:
     rev: 22.10.0
     hooks:
     -   id: black
--   repo: https://github.com/whosayn/sourceguard
-    rev: 577e79c5795782ca4a425f85365b52920e495d37
+-   repo: local
     hooks:
     -   id: sourceguard
+        name: Sourceguard
+        entry: python -m sourceguard --config examples/python.json
+        language: python
+        pass_filenames: false
+        always_run: true
+        require_serial: true

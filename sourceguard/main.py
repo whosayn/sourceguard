@@ -5,12 +5,20 @@ import sys
 from pathlib import Path
 
 from sourceguard.engine import get_change_validation_engine
-from sourceguard.config import PRESETS, create_policy, load_config, resolve_config
+from sourceguard.config import (
+    DEFAULT_CONFIG,
+    PRESETS,
+    create_policy,
+    load_config,
+    load_config_at,
+    resolve_config,
+)
 from sourceguard.reporting import render, has_blocking_findings
 from sourceguard.git import (
     get_project_root_dir,
     get_changed_files_diffs,
-    get_diff_output,
+    iter_additions,
+    iter_diff_lines,
 )
 
 TEMPLATE = """from sourceguard.banrule import BanRule
@@ -42,11 +50,26 @@ def create_template_toplevel_banned_file(ban_info_path):
     return True
 
 
+def _initialize(config, preset):
+    if config.exists():
+        print(f"Already exists: {config}")
+    elif config.suffix == ".json":
+        create_policy(config, preset)
+        print(f"Created {config}. Starter rules warn until promoted to errors.")
+    else:
+        if preset:
+            raise ValueError("--preset requires a .json config path")
+        create_template_toplevel_banned_file(config)
+        print(f"Created {config}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Reject banned code patterns in newly added Git lines."
+        description="Check added Git lines against team rules. Defaults to staged changes."
     )
-    parser.add_argument(
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
         "--init", action="store_true", help="create a portable JSON policy"
     )
     parser.add_argument(
@@ -54,14 +77,34 @@ def main(argv=None) -> int:
         choices=sorted(PRESETS),
         help="starter rules to copy into a new policy (with --init)",
     )
-    parser.add_argument(
+    action.add_argument(
         "--list-presets", action="store_true", help="list built-in starter policies"
     )
     parser.add_argument("--config", help="config path (relative to repository root)")
     parser.add_argument(
-        "--base", help="check committed changes since merge base with REF"
+        "--config-from",
+        metavar="REF",
+        help="read the JSON policy from a Git commit instead of the checkout",
     )
-    parser.add_argument(
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
+        "--base",
+        metavar="REF",
+        help="check committed changes since merge base with REF",
+    )
+    scope.add_argument(
+        "--unstaged",
+        action="store_true",
+        help="check unstaged changes to tracked files",
+    )
+    scope.add_argument(
+        "--all",
+        dest="all_files",
+        action="store_true",
+        help="check all lines in the Git index",
+    )
+
+    action.add_argument(
         "--check-config",
         action="store_true",
         help="validate policy without scanning Git changes",
@@ -74,6 +117,8 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--format", choices=("text", "json", "github"), default="text")
     args = parser.parse_args(argv)
+    if args.init and args.config_from is not None:
+        parser.error("--init cannot be combined with --config-from")
     if args.preset and not args.init:
         parser.error("--preset requires --init")
     if args.list_presets:
@@ -82,28 +127,21 @@ def main(argv=None) -> int:
         return 0
     try:
         root = Path(get_project_root_dir())
-        config = resolve_config(root, args.config)
-        if args.init:
-            if config.exists():
-                print(f"Already exists: {config}")
-            elif config.suffix == ".json":
-                create_policy(config, args.preset)
-                print(f"Created {config}; starter rules warn until promoted to errors.")
-            else:
-                if args.preset:
-                    raise ValueError("--preset requires a .json config path")
-                create_template_toplevel_banned_file(config)
-                print(f"Created {config}")
-            return 0
-        engine = load_config(config)
+        if args.config_from is not None:
+            config = f"{args.config_from}:{args.config or DEFAULT_CONFIG}"
+            engine = load_config_at(root, args.config_from, args.config)
+        else:
+            config = resolve_config(root, args.config)
+            if args.init:
+                return _initialize(config, args.preset)
+            engine = load_config(config)
         if args.check_config:
             print(f"Valid policy: {config}")
             return 0
-        findings = [
-            finding
-            for diff in get_changed_files_diffs(get_diff_output(str(root), args.base))
-            for finding in engine.findings(diff)
-        ]
+        lines = iter_diff_lines(
+            root, args.base, unstaged=args.unstaged, all_files=args.all_files
+        )
+        findings = list(engine.scan(iter_additions(lines)))
         output = render(findings, args.format)
         if output:
             print(output)

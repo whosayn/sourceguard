@@ -185,3 +185,104 @@ class GitIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [])
+
+    def test_unstaged_and_all_use_distinct_snapshots(self):
+        self.config()
+        file = self.root / "app.py"
+        file.write_text("bad old\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "baseline")
+        file.write_text("bad old\nbad staged\n")
+        self.git("add", "app.py")
+        file.write_text("bad old\nbad staged\nbad local\n")
+        (self.root / "untracked.py").write_text("bad untracked\n")
+        for args, expected in [((), [2]), (("--unstaged",), [3]), (("--all",), [1, 2])]:
+            with self.subTest(args=args):
+                code, out, err = self.cli(*args, "--format", "json")
+                self.assertEqual(code, 1, err)
+                self.assertEqual(
+                    [(f["path"], f["line"]) for f in json.loads(out)],
+                    [("app.py", n) for n in expected],
+                )
+
+    def test_all_on_unborn_branch_skips_binary(self):
+        self.config()
+        (self.root / "binary.py").write_bytes(b"\x00bad")
+        (self.root / "app.py").write_text("bad")
+        self.git("add", ".")
+        code, out, err = self.cli("--all", "--format", "json")
+        self.assertEqual(code, 1, err)
+        self.assertEqual([f["path"] for f in json.loads(out)], ["app.py"])
+
+    def test_embedded_cr_does_not_split_lines(self):
+        self.config()
+        (self.root / "app.py").write_bytes(b"normal\rbad\r\nbad second\r\n")
+        self.git("add", ".")
+        code, out, err = self.cli("--format", "json")
+        self.assertEqual(code, 1, err)
+        self.assertEqual([f["line"] for f in json.loads(out)], [1, 2])
+
+    def test_base_policy_is_independent_of_proposed_policy(self):
+        self.cli("--init", "--preset", "python")
+        self.git("add", ".")
+        self.git("commit", "-qm", "require review")
+        (self.root / "sourceguard.json").write_text('{"version":1,"rules":[]}')
+        (self.root / "change.py").write_text("breakpoint()\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "change policy and code")
+        self.assertEqual(self.cli("--base", "HEAD^", "--fail-on", "warning")[0], 0)
+        code, out, err = self.cli(
+            "--base", "HEAD^", "--config-from", "HEAD^", "--fail-on", "warning"
+        )
+        self.assertEqual(code, 1, err)
+        self.assertIn("python-no-debugger", out)
+
+    def test_config_from_never_falls_back_to_local_files(self):
+        self.config()
+        self.git("add", ".")
+        self.git("commit", "-qm", "only Python")
+        (self.root / "sourceguard.json").write_text('{"version":1,"rules":[]}')
+        for path in (
+            "sourceguard.json",
+            ".banned",
+            "../outside.json",
+            "/root.json",
+            "C:/file.json",
+        ):
+            with self.subTest(path=path):
+                code, out, err = self.cli(
+                    "--config-from", "HEAD", "--config", path, "--fail-on", "never"
+                )
+                self.assertEqual((code, out), (2, ""), err)
+        self.assertEqual(self.cli("--config-from", "missing", "--check-config")[0], 2)
+
+    def test_config_from_custom_json_path(self):
+        self.cli("--init", "--config", "my rules.json", "--preset", "python")
+        self.git("add", ".")
+        self.git("commit", "-qm", "custom policy")
+        (self.root / "my rules.json").unlink()
+        code, out, err = self.cli(
+            "--config", "my rules.json", "--config-from", "HEAD", "--check-config"
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("HEAD:my rules.json", out)
+
+    def test_invalid_base_options_fail_before_diff(self):
+        self.config()
+        for ref in ("--stat", "", "not-a-commit"):
+            with self.subTest(ref=ref):
+                code, out, err = self.cli("--base=" + ref, "--fail-on", "never")
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(repr(ref), err)
+
+    def test_diff_failure_is_not_a_clean_result(self):
+        self.config()
+        self.git("commit", "--allow-empty", "-qm", "main")
+        base = self.git("rev-parse", "HEAD").strip()
+        self.git("checkout", "--orphan", "unrelated")
+        self.git("commit", "--allow-empty", "-qm", "other")
+        code, out, err = self.cli(
+            "--base", base, "--format", "json", "--fail-on", "never"
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("sourceguard:", err)

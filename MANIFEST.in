@@ -1,2 +1,3 @@
 include scripts/release.py
 include docs/releasing.md
+include examples/python.json
